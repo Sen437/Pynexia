@@ -1,0 +1,388 @@
+<title>Tic-Tac-Toe AI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A playable tic-tac-toe game against the computer. Pick X or O and a difficulty, then click squares; the status line announces win, loss or draw as it happens. The computer uses minimax with alpha-beta pruning and shows how many positions it searched. Also known as noughts and crosses.">
+<style>
+/* Layout: one centered column on graph-paper ground. Board is the focus, controls above, score and AI readout below. */
+:root {
+  --bg: #eef1f6;
+  --paper: #f8fafc;
+  --fg: #162033;
+  --muted: #566579;
+  --line: #bcc7d6;
+  --grid: #dfe5ee;
+  --x: #1d4ed8;
+  --o: #c2410c;
+  --win-bg: #dcf3e6;
+  --win-fg: #14683f;
+  --lose-bg: #fde4e0;
+  --lose-fg: #a12a1c;
+  --draw-bg: #e8ebf1;
+  --draw-fg: #3b4859;
+  --focus: #1d4ed8;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1623; --paper: #151e2e; --fg: #e6ecf5; --muted: #93a3b8; --line: #34435a; --grid: #1c2638;
+    --x: #7aa2ff; --o: #ff9a62; --win-bg: #12372a; --win-fg: #7fe0ae; --lose-bg: #3d1b19; --lose-fg: #ff9d92;
+    --draw-bg: #222d40; --draw-fg: #c3cfdf; --focus: #7aa2ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1623; --paper: #151e2e; --fg: #e6ecf5; --muted: #93a3b8; --line: #34435a; --grid: #1c2638;
+  --x: #7aa2ff; --o: #ff9a62; --win-bg: #12372a; --win-fg: #7fe0ae; --lose-bg: #3d1b19; --lose-fg: #ff9d92;
+  --draw-bg: #222d40; --draw-fg: #c3cfdf; --focus: #7aa2ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-block: 28px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-family: var(--font-display); font-size: 1.9rem; letter-spacing: -0.02em; line-height: 1.1; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: 6px 0 0; }
+
+.controls { display: grid; gap: 12px; }
+.ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ctl > span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); width: 74px; flex: none; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); min-width: 0; }
+.seg button {
+  font: inherit; font-size: 0.9rem; color: var(--fg); background: transparent; border: 0; padding: 7px 14px; cursor: pointer;
+  border-right: 1px solid var(--line);
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+button:focus-visible, .cell:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.status {
+  font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; padding: 12px 16px; border-radius: 10px;
+  background: var(--paper); border: 1px solid var(--line); display: flex; align-items: center; gap: 10px; min-height: 52px;
+}
+.status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.status.thinking .dot { animation: pulse 0.9s ease-in-out infinite; }
+.status.win { background: var(--win-bg); color: var(--win-fg); border-color: transparent; }
+.status.win .dot { background: var(--win-fg); }
+.status.lose { background: var(--lose-bg); color: var(--lose-fg); border-color: transparent; }
+.status.lose .dot { background: var(--lose-fg); }
+.status.draw { background: var(--draw-bg); color: var(--draw-fg); border-color: transparent; }
+.status.draw .dot { background: var(--draw-fg); }
+@keyframes pulse { 50% { opacity: 0.25; } }
+
+.board {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; aspect-ratio: 1; max-width: 100%;
+  background: var(--line); padding: 8px; border-radius: 14px;
+}
+.cell {
+  background: var(--paper); border: 0; border-radius: 8px; padding: 14%; cursor: pointer; display: grid; place-items: center;
+  min-width: 0; color: var(--fg);
+}
+.cell:disabled { cursor: default; }
+.cell:not(:disabled):hover { background: var(--bg); }
+.cell.win { background: var(--win-bg); }
+.cell svg { width: 100%; height: 100%; overflow: visible; }
+.cell svg * { fill: none; stroke-width: 11; stroke-linecap: round; }
+.cell .mx { stroke: var(--x); }
+.cell .mo { stroke: var(--o); }
+.cell svg .draw { stroke-dasharray: 100; stroke-dashoffset: 100; animation: draw 0.28s ease-out forwards; }
+.cell svg .draw.second { animation-delay: 0.14s; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.foot { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 380px) { .foot { grid-template-columns: 1fr; } }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.panel h2 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; margin: 0 0 8px; }
+.score { display: flex; gap: 18px; font-variant-numeric: tabular-nums; }
+.score div { display: flex; flex-direction: column; }
+.score b { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.1; }
+.score small { color: var(--muted); font-size: 0.78rem; }
+.ai b { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.1; font-variant-numeric: tabular-nums; display: block; }
+.ai small { color: var(--muted); font-size: 0.78rem; }
+.newgame {
+  font: inherit; font-weight: 600; background: var(--fg); color: var(--bg); border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer;
+}
+.note { color: var(--muted); font-size: 0.82rem; margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .cell svg .draw { animation: none; stroke-dashoffset: 0; }
+  .status.thinking .dot { animation: none; }
+}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+
+<div class="wrap">
+  <header>
+    <h1>Tic-Tac-Toe AI</h1>
+    <p class="sub">You against a minimax opponent. X always moves first.</p>
+  </header>
+
+  <section class="controls" aria-label="Game settings">
+    <div class="ctl"><span>Play as</span>
+      <div class="seg" id="side">
+        <button type="button" data-v="X" aria-pressed="true">X (first)</button>
+        <button type="button" data-v="O" aria-pressed="false">O (second)</button>
+      </div>
+    </div>
+    <div class="ctl"><span>Level</span>
+      <div class="seg" id="level">
+        <button type="button" data-v="easy" aria-pressed="false">Easy</button>
+        <button type="button" data-v="casual" aria-pressed="false">Casual</button>
+        <button type="button" data-v="perfect" aria-pressed="true">Unbeatable</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="status" class="status" role="status" aria-live="polite"><span class="dot"></span><span id="statusText">Your turn</span></div>
+
+  <div id="board" class="board" role="grid" aria-label="Tic-tac-toe board"></div>
+
+  <button type="button" class="newgame" id="newGame">New game</button>
+
+  <section class="foot">
+    <div class="panel">
+      <h2>Your record</h2>
+      <div class="score">
+        <div><b id="sw">0</b><small>Wins</small></div>
+        <div><b id="sl">0</b><small>Losses</small></div>
+        <div><b id="sd">0</b><small>Draws</small></div>
+      </div>
+    </div>
+    <div class="panel ai">
+      <h2>Computer's last search</h2>
+      <b id="nodes">0</b>
+      <small id="nodesNote">positions evaluated</small>
+    </div>
+  </section>
+  <p class="note" id="levelNote"></p>
+</div>
+
+<script>
+(function () {
+  var LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  var LEVEL_NOTES = {
+    easy: "Easy: the computer picks any open square at random.",
+    casual: "Casual: the computer plays well but slips up about a third of the time.",
+    perfect: "Unbeatable: full minimax with alpha-beta pruning. The best you can do is draw."
+  };
+
+  var board, human = "X", ai = "O", level = "perfect", turn, over, busy = false, nodes = 0, timer = null;
+  var score = { w: 0, l: 0, d: 0 };
+
+  var elBoard = document.getElementById("board");
+  var elStatus = document.getElementById("status");
+  var elStatusText = document.getElementById("statusText");
+
+  try {
+    var saved = JSON.parse(localStorage.getItem("ttt-score") || "null");
+    if (saved && typeof saved.w === "number") score = saved;
+  } catch (e) {}
+
+  /* ---------- Game rules: state, legal moves, win/draw checks ---------- */
+  function legalMoves(b) {
+    var m = [];
+    for (var i = 0; i < 9; i++) if (!b[i]) m.push(i);
+    return m;
+  }
+  function getWinner(b) {
+    for (var i = 0; i < LINES.length; i++) {
+      var l = LINES[i];
+      if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]) return { mark: b[l[0]], line: l };
+    }
+    return null;
+  }
+  function isDraw(b) { return !getWinner(b) && legalMoves(b).length === 0; }
+
+  /* ---------- AI: minimax with alpha-beta pruning ---------- */
+  function minimax(b, player, depth, alpha, beta) {
+    nodes++;
+    var w = getWinner(b);
+    if (w) return w.mark === ai ? 10 - depth : depth - 10;
+    var moves = legalMoves(b);
+    if (!moves.length) return 0;
+    var best, i, v;
+    if (player === ai) {
+      best = -Infinity;
+      for (i = 0; i < moves.length; i++) {
+        b[moves[i]] = player;
+        v = minimax(b, human, depth + 1, alpha, beta);
+        b[moves[i]] = null;
+        if (v > best) best = v;
+        if (best > alpha) alpha = best;
+        if (beta <= alpha) break;
+      }
+    } else {
+      best = Infinity;
+      for (i = 0; i < moves.length; i++) {
+        b[moves[i]] = player;
+        v = minimax(b, ai, depth + 1, alpha, beta);
+        b[moves[i]] = null;
+        if (v < best) best = v;
+        if (best < beta) beta = best;
+        if (beta <= alpha) break;
+      }
+    }
+    return best;
+  }
+  function randomOf(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function bestMove(b) {
+    var moves = legalMoves(b);
+    var bestScore = -Infinity, picks = [];
+    for (var i = 0; i < moves.length; i++) {
+      b[moves[i]] = ai;
+      var s = minimax(b, human, 1, -Infinity, Infinity);
+      b[moves[i]] = null;
+      if (s > bestScore) { bestScore = s; picks = [moves[i]]; }
+      else if (s === bestScore) picks.push(moves[i]);
+    }
+    return randomOf(picks);
+  }
+  function chooseMove() {
+    nodes = 0;
+    var moves = legalMoves(board);
+    if (level === "easy") return randomOf(moves);
+    if (level === "casual" && Math.random() < 0.35) return randomOf(moves);
+    if (moves.length === 9) return randomOf([0, 2, 6, 8]); // empty board: any corner is optimal
+    return bestMove(board);
+  }
+
+  /* ---------- Rendering ---------- */
+  var X_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><path class="mx draw" pathLength="100" d="M18 18 L82 82"/><path class="mx draw second" pathLength="100" d="M82 18 L18 82"/></svg>';
+  var O_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="mo draw" pathLength="100" cx="50" cy="50" r="33"/></svg>';
+
+  function buildBoard() {
+    elBoard.innerHTML = "";
+    for (var i = 0; i < 9; i++) {
+      var c = document.createElement("button");
+      c.type = "button";
+      c.className = "cell";
+      c.id = "cell-" + i;
+      c.setAttribute("role", "gridcell");
+      c.dataset.i = i;
+      elBoard.appendChild(c);
+    }
+  }
+  function label(i) {
+    var r = Math.floor(i / 3) + 1, col = (i % 3) + 1;
+    var v = board[i] ? board[i] : "empty";
+    return "Row " + r + ", column " + col + ", " + v;
+  }
+  function render(winLine) {
+    for (var i = 0; i < 9; i++) {
+      var c = document.getElementById("cell-" + i);
+      var v = board[i];
+      var want = v || "";
+      if (c.dataset.mark !== want) {
+        c.dataset.mark = want;
+        c.innerHTML = v === "X" ? X_SVG : v === "O" ? O_SVG : "";
+      }
+      c.disabled = over || !!v || turn !== human;
+      c.setAttribute("aria-label", label(i));
+      c.classList.toggle("win", !!winLine && winLine.indexOf(i) !== -1);
+    }
+  }
+  function setStatus(kind, text) {
+    elStatus.className = "status " + kind;
+    elStatusText.textContent = text;
+  }
+  function renderScore() {
+    document.getElementById("sw").textContent = score.w;
+    document.getElementById("sl").textContent = score.l;
+    document.getElementById("sd").textContent = score.d;
+    try { localStorage.setItem("ttt-score", JSON.stringify(score)); } catch (e) {}
+  }
+  function renderNodes(n, played) {
+    document.getElementById("nodes").textContent = n.toLocaleString();
+    document.getElementById("nodesNote").textContent = played ? "positions evaluated" : "positions evaluated (random move)";
+  }
+
+  /* ---------- Game flow ---------- */
+  function finishIfOver() {
+    var w = getWinner(board);
+    if (w) {
+      over = true;
+      if (w.mark === human) { score.w++; setStatus("win", "You win!"); }
+      else { score.l++; setStatus("lose", "Computer wins."); }
+      render(w.line);
+      renderScore();
+      return true;
+    }
+    if (isDraw(board)) {
+      over = true; score.d++;
+      setStatus("draw", "It's a draw.");
+      render(null);
+      renderScore();
+      return true;
+    }
+    return false;
+  }
+  function aiTurn() {
+    busy = true;
+    setStatus("thinking", "Computer is thinking…");
+    render(null);
+    timer = setTimeout(function () {
+      var m = chooseMove();
+      board[m] = ai;
+      renderNodes(nodes, nodes > 0);
+      busy = false;
+      turn = human;
+      if (!finishIfOver()) {
+        setStatus("", "Your turn (" + human + ")");
+        render(null);
+      }
+    }, 450);
+  }
+  function humanMove(i) {
+    if (over || busy || turn !== human || board[i]) return;
+    board[i] = human;
+    turn = ai;
+    if (finishIfOver()) return;
+    aiTurn();
+  }
+  function newGame() {
+    clearTimeout(timer);
+    busy = false;
+    board = [null, null, null, null, null, null, null, null, null];
+    over = false;
+    turn = "X";
+    ai = human === "X" ? "O" : "X";
+    buildBoard();
+    renderNodes(0, true);
+    document.getElementById("levelNote").textContent = LEVEL_NOTES[level];
+    if (turn === ai) { render(null); aiTurn(); }
+    else { setStatus("", "Your turn (" + human + ")"); render(null); }
+  }
+
+  elBoard.addEventListener("click", function (e) {
+    var c = e.target.closest(".cell");
+    if (c) humanMove(Number(c.dataset.i));
+  });
+  document.getElementById("newGame").addEventListener("click", newGame);
+
+  function bindSeg(id, onPick) {
+    var seg = document.getElementById(id);
+    seg.addEventListener("click", function (e) {
+      var b = e.target.closest("button");
+      if (!b) return;
+      Array.prototype.forEach.call(seg.children, function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      onPick(b.dataset.v);
+      newGame();
+    });
+  }
+  bindSeg("side", function (v) { human = v; });
+  bindSeg("level", function (v) { level = v; });
+
+  renderScore();
+  newGame();
+})();
+</script>
